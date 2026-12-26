@@ -1,11 +1,28 @@
 /*
  * Injected via the manifest (cssInjectionMode: 'manifest'), so the browser — not
- * the page — applies it; immune to the page's CSP. Hides the original raw <pre>
- * the instant detection succeeds, before the viewer mounts, to avoid a flash.
+ * the page — applies it; immune to the page's CSP. Hides the browser's own view
+ * of the file before it is laid out: `loading` while the text still arrives,
+ * `active` once detection has succeeded.
  *
  * Lives under assets/ rather than entrypoints/ because WXT treats any file in
  * entrypoints/ as its own entrypoint (content.css would collide with content.ts).
  */
-html[data-pretty-raw] body > pre {
+html[data-pretty-raw] body > :not(#pretty-raw-root) {
   display: none !important;
+}
+
+/* Where the title of the toolbar appears next. Most files are there before the second is over. */
+html[data-pretty-raw='loading'] body::before {
+  content: 'Loading…';
+  position: fixed;
+  top: 6px;
+  left: 12px;
+  font: 600 13px/28px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  visibility: hidden;
+  animation: pretty-raw-loading 0s 1s forwards;
+}
+@keyframes pretty-raw-loading {
+  to {
+    visibility: visible;
+  }
 }

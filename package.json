@@ -3,7 +3,7 @@
   "description": "Pretty-print and syntax-highlight raw data and config files in the browser.",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "packageManager": "pnpm@11.5.3",
   "scripts": {
     "dev": "wxt",

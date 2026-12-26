@@ -141,6 +141,16 @@ export function detect(
   return null
 }
 
+/** Whether the type or the name alone already says that detect() will take the page, before its text is there. */
+export function expectsFormat(
+  contentType: string,
+  pathname: string,
+  options: DetectOptions = DEFAULT_DETECT_OPTIONS,
+): boolean {
+  const mime = normalizeMime(contentType)
+  return (isGenericMime(mime) ? matchByFilename(lastPathSegment(pathname), options) : matchByMime(mime, options)) !== null
+}
+
 // --- DOM adapter (used by content script; not unit-tested directly) -----------
 
 function lastPathSegment(pathname: string): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_DETECT_OPTIONS, detect, detectFromDocument } from '../utils/detect'
+import { DEFAULT_DETECT_OPTIONS, detect, detectFromDocument, expectsFormat } from '../utils/detect'
 import type { BodyShape, DetectInput, DetectOptions, DetectResult } from '../utils/detect'
 import type { FormatId } from '../formats'
 
@@ -192,5 +192,22 @@ describe('detectFromDocument — pages without a body', () => {
       const doc = new DOMParser().parseFromString(text, type)
       expect(detectFromDocument(doc, { pathname: path } as Location)).toBeNull()
     }
+  })
+})
+
+describe('expectsFormat', () => {
+  it.each([
+    ['text/plain; charset=utf-8', '/a/config.yaml', true],
+    ['', '/Dockerfile', true],
+    ['application/json', '/api/items', true],
+    ['text/plain', '/a/notes', false],
+    ['application/octet-stream', '/a/config.yaml', false],
+    ['text/html', '/a/config.yaml', false],
+  ])('%s %s → %s', (contentType, pathname, expected) => {
+    expect(expectsFormat(contentType, pathname)).toBe(expected)
+  })
+
+  it('knows nothing of a format that is switched off', () => {
+    expect(expectsFormat('text/plain', '/a.yaml', { ...DEFAULT_DETECT_OPTIONS, formatEnabled: { yaml: false } })).toBe(false)
   })
 })
