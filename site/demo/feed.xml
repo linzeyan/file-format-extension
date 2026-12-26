@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>示範測站天氣</title>
+    <link>https://linzeyan.github.io/file-format-extension/</link>
+    <language>zh-tw</language>
+    <item id="alert-2">
+      <title>大雨特報</title>
+      <category>黃色</category>
+      <category>大雨</category>
+      <description>傍晚到晚上有大雨，外出請帶傘。</description>
+    </item>
+    <item id="alert-1">
+      <title>陸上強風</title>
+      <category>綠色</category>
+      <description>清晨風勢較強，騎車請小心。</description>
+    </item>
+    <item id="daily">
+      <title>今天多雲，傍晚短暫雨</title>
+      <category>預報</category>
+      <description>氣溫 18 到 24 度。</description>
+    </item>
+  </channel>
+</rss>

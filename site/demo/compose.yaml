@@ -1,0 +1,41 @@
+# docker compose up -d
+name: forecast
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  web:
+    image: nginx:stable-alpine
+    ports: ["8080:80"]
+    depends_on: [api]
+    volumes:
+      - ./site:/usr/share/nginx/html:ro
+    logging: *logging
+
+  api:
+    build:
+      context: ./api
+      args: { NODE_ENV: production }
+    environment:
+      DATABASE_URL: postgres://forecast@db:5432/forecast
+      CACHE_SECONDS: 600
+      DEBUG: false
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 30s
+      retries: 3
+    logging: *logging
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: forecast
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - data:/var/lib/postgresql/data
+    logging: *logging
+
+volumes:
+  data: {}

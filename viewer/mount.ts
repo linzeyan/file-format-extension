@@ -82,9 +82,9 @@ export async function mountViewer(): Promise<void> {
   const title = el('span', 'title')
   title.textContent = formatId
     ? parseError
-      ? `Pretty Raw · ${formatId} · ⚠ parse error`
-      : `Pretty Raw · ${formatId}`
-    : 'Pretty Raw'
+      ? `File Format Viewer · ${formatId} · ⚠ parse error`
+      : `File Format Viewer · ${formatId}`
+    : 'File Format Viewer'
 
   const viewToggle = button('', () => showView(view === 'tree' ? 'raw' : 'tree'))
   const expandAllBtn = button('Expand all', () => tree?.expandAll())

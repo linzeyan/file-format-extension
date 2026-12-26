@@ -4,6 +4,7 @@ import { defineConfig } from 'wxt'
 // Firefox MV3 is GA since 109, host permissions granted at install since 127).
 export default defineConfig({
   manifestVersion: 3,
+  zip: { excludeSources: ['docs/**', 'site/**', 'build/**'] },
   manifest: ({ browser }) => ({
     name: 'File Format Viewer',
     icons: {

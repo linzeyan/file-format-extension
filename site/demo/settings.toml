@@ -1,0 +1,23 @@
+title = "示範測站"
+timezone = "Asia/Taipei"
+first_run = 2026-01-15
+
+[server]
+host = "127.0.0.1"
+port = 3000
+workers = 4
+compress = true
+
+[refresh]
+every_minutes = 10
+retry_seconds = [5, 15, 60]
+
+[[station]]
+id = "demo-01"
+city = "臺北市"
+sensors = ["溫度", "雨量", "風速"]
+
+[[station]]
+id = "demo-02"
+city = "花蓮縣"
+sensors = ["溫度", "雨量"]

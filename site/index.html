@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File Format Viewer：在瀏覽器打開 JSON，直接就能讀</title>
+<meta name="description" content="Chrome 和 Firefox 的擴充套件。打開 JSON、YAML、XML、TOML 的網址，看到的是可以展開、收合、複製的清單，不是一整片字。">
+<link rel="canonical" href="https://linzeyan.github.io/file-format-extension/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:title" content="File Format Viewer：在瀏覽器打開 JSON，直接就能讀">
+<meta property="og:description" content="Chrome 和 Firefox 的擴充套件，讓 JSON、YAML、XML、TOML 打開就看得懂。">
+<meta property="og:url" content="https://linzeyan.github.io/file-format-extension/">
+<meta property="og:image" content="https://linzeyan.github.io/file-format-extension/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="font/heading.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="page.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#install">跳到安裝</a>
+
+<header class="hero">
+  <pre class="wall" aria-hidden="true"></pre>
+  <div class="pitch">
+    <p class="brand"><img src="icon.svg" alt="" width="40" height="40">File Format Viewer</p>
+    <h1>在瀏覽器<wbr>打開&nbsp;JSON，<br>直接就能讀</h1>
+    <p>瀏覽器只會把 JSON、YAML、XML 顯示成一整片字。裝上這個擴充套件，同一個網址就變成可以展開、收合、複製的清單。</p>
+    <p class="actions">
+      <a class="download" href="https://github.com/linzeyan/file-format-extension/releases/latest">下載最新版</a>
+      <a class="how" href="#install">看怎麼安裝</a>
+    </p>
+    <p class="needs">免費，電腦版的 Chrome 和 Firefox 都能用。</p>
+  </div>
+</header>
+
+<main>
+  <section class="wrap demo" aria-label="示範">
+    <div class="panel">
+    <form class="controls">
+      <fieldset class="files">
+        <legend>要打開的檔案</legend>
+        <label><input type="radio" name="file" value="forecast.json" checked><span>forecast.json</span></label>
+        <label><input type="radio" name="file" value="compose.yaml"><span>compose.yaml</span></label>
+        <label><input type="radio" name="file" value="feed.xml"><span>feed.xml</span></label>
+        <label><input type="radio" name="file" value="settings.toml"><span>settings.toml</span></label>
+        <label><input type="radio" name="file" value="deploy.sh"><span>deploy.sh</span></label>
+      </fieldset>
+      <fieldset class="state">
+        <legend>有沒有裝擴充套件</legend>
+        <label><input type="radio" name="state" value="plain"><span>裝之前</span></label>
+        <label><input type="radio" name="state" value="viewer" checked><span>裝之後</span></label>
+      </fieldset>
+    </form>
+    <iframe src="demo/" title="檔案打開後的樣子，可以操作"></iframe>
+    </div>
+    <p class="note">後面那片字和這份清單，是同一個 forecast.json。這裡跑的就是擴充套件本身，可以直接點。</p>
+  </section>
+
+  <section class="wrap features">
+    <h2>檔案變清楚，原文也還在</h2>
+    <div class="list">
+      <div>
+        <h3>一層一層展開</h3>
+        <p>JSON、YAML、XML、TOML 和 ini 會變成清單，旁邊寫著裡面有幾項。只用方向鍵也能走完。</p>
+      </div>
+      <div>
+        <h3>連路徑都能複製</h3>
+        <p>滑鼠移到那一列，就能複製值，或複製 <code>hourly[3].temp</code> 這樣的路徑，貼進程式就能用。</p>
+      </div>
+      <div>
+        <h3>隨時切回原文</h3>
+        <p>按 Raw 就是原本的檔案，多了顏色和行號，內容一個字都不改。寫錯格式的檔案也會直接顯示原文。</p>
+      </div>
+      <div>
+        <h3>腳本也有顏色</h3>
+        <p>shell 腳本和 Dockerfile 打開就有顏色和行號，不用先下載再丟進編輯器。</p>
+      </div>
+      <div>
+        <h3>大檔案也打得開</h3>
+        <p>只替你正在看的那一段上色，不用等整份檔案處理完。在 Raw 裡，瀏覽器的尋找和全選照樣管用。</p>
+      </div>
+      <div>
+        <h3>不想用就關掉</h3>
+        <p>按 Disable site，那個網站就恢復原樣。在選項頁也能關掉某一種格式。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <div class="wrap">
+      <h2>安裝</h2>
+      <p class="lead">還沒有上架到擴充套件商店，要自己載入。檔案都在<a href="https://github.com/linzeyan/file-format-extension/releases/latest">最新的發行版</a>。</p>
+      <div class="browsers">
+        <div>
+          <h3>Chrome</h3>
+          <ol>
+            <li>下載檔名結尾是 <code>chrome.zip</code> 的檔案，解壓縮到一個不會刪掉的資料夾。</li>
+            <li>在網址列輸入 <code>chrome://extensions</code>，打開右上角的「開發人員模式」。</li>
+            <li>按「載入未封裝項目」，選剛才的資料夾。</li>
+          </ol>
+          <p>要看自己電腦上的檔案，到這個擴充套件的「詳細資料」打開「允許存取檔案網址」。</p>
+        </div>
+        <div>
+          <h3>Firefox</h3>
+          <ol>
+            <li>下載檔名結尾是 <code>firefox.zip</code> 的檔案，不用解壓縮。</li>
+            <li>在網址列輸入 <code>about:debugging#/runtime/this-firefox</code>。</li>
+            <li>按「載入暫用附加元件…」，選剛才的檔案。</li>
+          </ol>
+          <p>關掉 Firefox 後要再載入一次。JSON 會先被 Firefox 自己的檢視器接手，要到 <code>about:config</code> 把 <code>devtools.jsonview.enabled</code> 改成 <code>false</code>。</p>
+        </div>
+      </div>
+      <p class="try">裝好之後，打開 <a href="demo/forecast.json">forecast.json</a> 看看有沒有變。</p>
+    </div>
+  </section>
+
+  <section class="wrap privacy">
+    <h2>檔案不會離開你的電腦</h2>
+    <p>解析和上色都在瀏覽器裡做，不連線，也不收集任何資料。它只記得你選的主題、關掉的格式和網站；這些設定存在瀏覽器裡，有開瀏覽器同步的話會跟著你的帳號走。</p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>
+    <a href="https://github.com/linzeyan/file-format-extension">原始碼</a>
+    <a href="https://github.com/linzeyan/file-format-extension/issues">回報問題</a>
+    <a href="https://linzeyan.github.io/zh-tw/support/">贊助開發</a>
+  </p>
+  <p class="font">標題字型是<a href="https://github.com/chiron-fonts/chiron-go-round-tc">昭源環方</a>，以 <a href="font/OFL.txt">SIL Open Font License</a> 授權。</p>
+</footer>
+</body>
+</html>

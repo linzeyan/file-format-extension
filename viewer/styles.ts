@@ -41,9 +41,11 @@ export const VIEWER_CSS = `
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
+  white-space: nowrap;
   background: var(--toolbar-bg);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
