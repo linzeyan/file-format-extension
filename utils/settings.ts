@@ -13,7 +13,6 @@ export interface FormatSetting {
 }
 
 export interface PerfSetting {
-  highlightMaxBytes: number
   hardMaxBytes: number
   sniffMaxBytes: number
 }
@@ -31,7 +30,6 @@ function defaultFormats(): Record<FormatId, FormatSetting> {
 }
 
 const DEFAULT_PERF: PerfSetting = {
-  highlightMaxBytes: 1 * 1024 * 1024,
   hardMaxBytes: 10 * 1024 * 1024,
   sniffMaxBytes: 2 * 1024 * 1024,
 }

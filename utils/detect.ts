@@ -153,29 +153,17 @@ function lastPathSegment(pathname: string): string {
   }
 }
 
-function isXmlContentType(mime: string): boolean {
-  const m = normalizeMime(mime)
-  return m === 'application/xml' || m === 'text/xml' || (m.endsWith('+xml') && m !== XHTML_MIME)
-}
-
 function getBodyShape(doc: Document): BodyShape {
   // Firefox built-in JSON viewer renders its own app, not a raw <pre> (best-effort
   // marker; even without it the gate below rejects the non-pre body).
   if (doc.querySelector('.jsonPanelBox, .json-viewer')) return 'firefox-json-viewer'
 
-  const body = doc.body
-  if (body) {
-    const children = body.children
-    const only = children.length === 1 ? children[0] : null
-    if (only && only.tagName.toLowerCase() === 'pre') return 'single-pre'
-  }
+  const children = doc.body.children
+  const only = children.length === 1 ? children[0] : null
+  if (only && only.tagName.toLowerCase() === 'pre') return 'single-pre'
 
   // Chrome keeps the original XML source in a known hidden node.
   if (doc.getElementById('webkit-xml-viewer-source-xml')) return 'xml-document'
-  // Firefox/Chrome XML document with a non-HTML root element.
-  if (isXmlContentType(doc.contentType) && doc.documentElement.tagName.toLowerCase() !== 'html') {
-    return 'xml-document'
-  }
   return 'other'
 }
 
@@ -185,9 +173,7 @@ export function extractRawText(doc: Document, shape: BodyShape): string {
     return doc.body?.querySelector(':scope > pre')?.textContent ?? ''
   }
   if (shape === 'xml-document') {
-    const chromeSource = doc.getElementById('webkit-xml-viewer-source-xml')
-    if (chromeSource?.textContent) return chromeSource.textContent
-    return new XMLSerializer().serializeToString(doc)
+    return doc.getElementById('webkit-xml-viewer-source-xml')?.textContent ?? ''
   }
   return ''
 }
@@ -197,6 +183,7 @@ export function detectFromDocument(
   loc: Location,
   options: DetectOptions = DEFAULT_DETECT_OPTIONS,
 ): { result: DetectResult; rawText: string; bodyShape: BodyShape } | null {
+  if (!doc.body) return null
   const bodyShape = getBodyShape(doc)
   const rawText = extractRawText(doc, bodyShape)
   const input: DetectInput = {

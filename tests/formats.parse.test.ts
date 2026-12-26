@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { providers } from '../viewer/providers'
+import { createTree, expandAll, rowAt } from '../viewer/tree'
 
 describe('yaml provider', () => {
   const parse = providers.yaml!.parse!
@@ -20,6 +21,20 @@ describe('yaml provider', () => {
     // Unclosed flow mapping is a structural error the yaml library records
     expect(() => parse('{unclosed flow mapping')).toThrow()
   })
+
+  it('throws on a repeated key, in any map', () => {
+    expect(() => parse('a: 1\nb: 2\na: 3')).toThrow()
+    expect(() => parse('list:\n  - {x: 1, x: 2}')).toThrow()
+    expect(parse('- {x: 1}\n- {x: 2}')).toEqual([{ x: 1 }, { x: 2 }])
+  })
+
+  // The library compares each key with every other one: this file took it 6 s, and 10 MB would take minutes.
+  it('reads a map with 40,000 keys at once', () => {
+    const text = Array.from({ length: 40_000 }, (_, i) => `key_${i}: value ${i}`).join('\n')
+    const from = performance.now()
+    expect(Object.keys(parse(text) as object)).toHaveLength(40_000)
+    expect(performance.now() - from).toBeLessThan(2000)
+  })
 })
 
 describe('toml provider', () => {
@@ -33,6 +48,13 @@ describe('toml provider', () => {
     const result = parse('name = "Alice"\nage = 30\n') as Record<string, unknown>
     expect(result['name']).toBe('Alice')
     expect(result['age']).toBe(30)
+  })
+
+  it('gives dates that the tree can show', () => {
+    const tree = createTree(parse('day = 2026-12-26\ntime = 10:30:00\n'))
+    expandAll(tree)
+    expect(rowAt(tree, 1)).toMatchObject({ key: 'day', kind: 'string', value: '2026-12-26' })
+    expect(rowAt(tree, 2)).toMatchObject({ key: 'time', kind: 'string', value: '10:30:00.000' })
   })
 
   it('throws on invalid TOML', () => {

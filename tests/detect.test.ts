@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_DETECT_OPTIONS, detect } from '../utils/detect'
+import { DEFAULT_DETECT_OPTIONS, detect, detectFromDocument } from '../utils/detect'
 import type { BodyShape, DetectInput, DetectOptions, DetectResult } from '../utils/detect'
 import type { FormatId } from '../formats'
 
@@ -180,5 +180,17 @@ describe('detect — non-generic MIME bypasses structural gate', () => {
 
   it('unknown non-generic MIME with bodyShape other is null', () => {
     expect(detect(input({ contentType: 'application/octet-stream', bodyShape: 'other' }))).toBeNull()
+  })
+})
+
+describe('detectFromDocument — pages without a body', () => {
+  it('leaves an SVG picture and XML that the browser draws itself alone: the viewer has no place there', () => {
+    for (const [type, text, path] of [
+      ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>', '/logo.svg'],
+      ['application/xml', '<items><item/></items>', '/items.xml'],
+    ] as const) {
+      const doc = new DOMParser().parseFromString(text, type)
+      expect(detectFromDocument(doc, { pathname: path } as Location)).toBeNull()
+    }
   })
 })

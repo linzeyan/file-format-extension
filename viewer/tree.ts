@@ -1,48 +1,108 @@
 // Tree model + virtualized renderer for structured formats.
 //
-// The pure pieces (normalize / flattenVisible / visibleRange / pathKey) are
-// exported separately from the DOM renderer so they can be unit-tested without a
-// browser. The renderer only ever materializes the rows inside the scroll
-// viewport (plus overscan), so render cost is independent of document size.
+// The pure pieces (createTree / rowAt / toggleRow / visibleRange) are exported
+// separately from the DOM renderer so they can be unit-tested without a browser.
+// Rows are looked up by number, not kept in a list: only opened containers cost
+// memory, and the renderer only materializes the rows inside the scroll viewport
+// (plus overscan).
+
+import { el } from './dom'
 
 export type NodeKind = 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null'
 
 export type PathSegment = string | number
 
-export interface TreeNode {
-  /** Key within the parent: object property, array index, or null at the root. */
-  readonly key: PathSegment | null
-  readonly kind: NodeKind
-  /** Present for primitive kinds (string/number/boolean/null). */
-  readonly value?: string | number | boolean | null
-  /** Present for container kinds (object/array). */
-  readonly children?: TreeNode[]
-  /** Child count; 0 for primitives. */
-  readonly count: number
-  readonly path: readonly PathSegment[]
+/** A container that is, or has been, open. */
+export class Branch {
+  /** Rows shown below its own: 0 while closed. */
+  rows = 0
+  open = false
+  /** Child branches in the order of their index. */
+  branches: Branch[] = []
+  /** For each of them, how many rows of this branch are above its own row. */
+  private starts: number[] = []
+  private keys: string[] | null = null
+
+  constructor(
+    readonly value: object,
+    readonly parent: Branch | null,
+    readonly index: number,
+    readonly depth: number,
+    readonly count = countOf(value),
+  ) {}
+
+  measure(): void {
+    let rows = 0
+    this.starts = this.branches.map((branch) => {
+      const start = branch.index + rows
+      rows += branch.rows
+      return start
+    })
+    this.rows = this.open ? this.count + rows : 0
+  }
+
+  keyAt(index: number): PathSegment {
+    if (Array.isArray(this.value)) return index
+    this.keys ??= Object.keys(this.value)
+    return this.keys[index]!
+  }
+
+  valueAt(index: number): unknown {
+    return (this.value as Record<PathSegment, unknown>)[this.keyAt(index)]
+  }
+
+  /** The child branch in which row `row` of this branch lies, or the last one above it. */
+  lastBranchAt(row: number): { branch: Branch; start: number } | null {
+    let low = -1
+    let high = this.starts.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if (this.starts[middle]! <= row) low = middle
+      else high = middle - 1
+    }
+    return low < 0 ? null : { branch: this.branches[low]!, start: this.starts[low]! }
+  }
+
+  /** The child branch with this index; made when there is none yet. */
+  branchAt(index: number): Branch {
+    let at = this.branches.findIndex((branch) => branch.index >= index)
+    if (at < 0) at = this.branches.length
+    const found = this.branches[at]
+    if (found?.index === index) return found
+    const made = new Branch(this.valueAt(index) as object, this, index, this.depth + 1)
+    this.branches.splice(at, 0, made)
+    return made
+  }
 }
 
 export interface Row {
-  readonly node: TreeNode
+  /** The container the row is in; null for the root. */
+  readonly parent: Branch | null
+  readonly index: number
+  /** Object property or array index; null at the root. */
+  readonly key: PathSegment | null
+  readonly value: unknown
+  readonly kind: NodeKind
+  /** Child count; 0 for primitives. */
+  readonly count: number
   readonly depth: number
-  readonly hasChildren: boolean
   readonly expanded: boolean
+}
+
+export interface Tree {
+  readonly value: unknown
+  /** The top container; null when there is nothing to open. */
+  root: Branch | null
 }
 
 export function isContainer(kind: NodeKind): boolean {
   return kind === 'object' || kind === 'array'
 }
 
-/** Stable string key for a node path, used as the expanded-set identity. */
-export function pathKey(path: readonly PathSegment[]): string {
-  // JSON-encode so string vs. number segments and keys containing separators
-  // can never collide (e.g. ['a b'] must differ from ['a', 'b']).
-  return JSON.stringify(path)
-}
-
 function kindOf(value: unknown): NodeKind {
   if (value === null) return 'null'
   if (Array.isArray(value)) return 'array'
+  if (value instanceof Date) return 'string'
   switch (typeof value) {
     case 'object':
       return 'object'
@@ -58,59 +118,82 @@ function kindOf(value: unknown): NodeKind {
   }
 }
 
-/** Convert a parsed value into the uniform tree-node model. */
-export function normalize(
-  value: unknown,
-  key: PathSegment | null = null,
-  path: readonly PathSegment[] = [],
-): TreeNode {
+function countOf(value: unknown): number {
+  if (typeof value !== 'object' || value === null) return 0
+  return Array.isArray(value) ? value.length : Object.keys(value).length
+}
+
+export function createTree(value: unknown): Tree {
+  return { value, root: countOf(value) > 0 ? new Branch(value as object, null, 0, 0) : null }
+}
+
+export function rowCount(tree: Tree): number {
+  return 1 + (tree.root?.rows ?? 0)
+}
+
+function rowOf(parent: Branch | null, index: number, value: unknown, expanded: boolean): Row {
+  const key = parent ? parent.keyAt(index) : null
   const kind = kindOf(value)
-
-  if (kind === 'array') {
-    const arr = value as unknown[]
-    const children = arr.map((item, i) => normalize(item, i, [...path, i]))
-    return { key, kind, children, count: children.length, path }
-  }
-
-  if (kind === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-    const children = entries.map(([k, v]) => normalize(v, k, [...path, k]))
-    return { key, kind, children, count: children.length, path }
-  }
-
-  const primitive = kind === 'string' && typeof value !== 'string' ? String(value) : (value as string | number | boolean | null)
-  return { key, kind, value: primitive, count: 0, path }
+  const shown = kind !== 'string' ? value : value instanceof Date ? value.toISOString() : String(value)
+  return { parent, index, key, value: shown, kind, count: countOf(value), depth: parent ? parent.depth + 1 : 0, expanded }
 }
 
-/**
- * Depth-first flatten of the visible rows. A container's children are included
- * only when its path is in `expanded`. The root node itself is always emitted.
- */
-export function flattenVisible(root: TreeNode, expanded: ReadonlySet<string>): Row[] {
-  const rows: Row[] = []
-  const walk = (node: TreeNode, depth: number): void => {
-    const hasChildren = isContainer(node.kind) && node.count > 0
-    const isExpanded = hasChildren && expanded.has(pathKey(node.path))
-    rows.push({ node, depth, hasChildren, expanded: isExpanded })
-    if (isExpanded && node.children) {
-      for (const child of node.children) walk(child, depth + 1)
+/** The row with this number from the top; 0 is the root. */
+export function rowAt(tree: Tree, number: number): Row {
+  if (number === 0 || !tree.root) return rowOf(null, 0, tree.value, tree.root?.open ?? false)
+  let branch = tree.root
+  let row = number - 1
+  for (;;) {
+    const above = branch.lastBranchAt(row)
+    if (!above) return rowOf(branch, row, branch.valueAt(row), false)
+    const below = row - above.start
+    if (below === 0) return rowOf(branch, above.branch.index, above.branch.value, above.branch.open)
+    if (below > above.branch.rows) {
+      const index = above.branch.index + below - above.branch.rows
+      return rowOf(branch, index, branch.valueAt(index), false)
     }
+    branch = above.branch
+    row = below - 1
   }
-  walk(root, 0)
-  return rows
 }
 
-/** Every container path in the tree (used by expand-all). */
-export function allContainerPaths(root: TreeNode): Set<string> {
-  const out = new Set<string>()
-  const walk = (node: TreeNode): void => {
-    if (isContainer(node.kind) && node.count > 0) {
-      out.add(pathKey(node.path))
-      if (node.children) for (const child of node.children) walk(child)
-    }
+export function toggleRow(tree: Tree, row: Row): void {
+  const branch = row.parent ? row.parent.branchAt(row.index) : tree.root
+  if (!branch) return
+  branch.open = !branch.open
+  for (let up: Branch | null = branch; up; up = up.parent) up.measure()
+}
+
+export function collapseAll(tree: Tree): void {
+  if (tree.root) tree.root = new Branch(tree.root.value, null, 0, 0)
+}
+
+/** Opens every container, unless there are more than `limit`: then nothing changes and the answer is false. */
+export function expandAll(tree: Tree, limit = Infinity): boolean {
+  if (!tree.root) return true
+  const all = [new Branch(tree.root.value, null, 0, 0)]
+  for (const branch of all) {
+    const values: unknown[] = Array.isArray(branch.value) ? branch.value : Object.values(branch.value)
+    values.forEach((value, index) => {
+      const count = countOf(value)
+      if (count > 0) branch.branches.push(new Branch(value as object, branch, index, branch.depth + 1, count))
+    })
+    for (const child of branch.branches) all.push(child)
+    if (all.length > limit) return false
   }
-  walk(root)
-  return out
+  for (let i = all.length - 1; i >= 0; i--) {
+    all[i]!.open = true
+    all[i]!.measure()
+  }
+  tree.root = all[0]!
+  return true
+}
+
+export function pathOf(row: Row): PathSegment[] {
+  if (!row.parent) return []
+  const path = [row.key!]
+  for (let branch = row.parent; branch.parent; branch = branch.parent) path.push(branch.parent.keyAt(branch.index))
+  return path.reverse()
 }
 
 /** JS-accessor representation of a node path, e.g. `nested.b[0]` (for copy-path). */
@@ -153,26 +236,29 @@ export function visibleRange(
 const ROW_HEIGHT = 22
 const INDENT = 14
 const OVERSCAN = 6
+const OPEN_AT_FIRST = 500
+const MAX_HEIGHT = 15_000_000
 const URL_RE = /^https?:\/\/\S+$/
 
 export interface TreeViewHandle {
   readonly element: HTMLElement
   expandAll(): void
   collapseAll(): void
+  /** To be called when the element is in the page again. */
+  shown(): void
 }
 
 /**
  * Render a tree into a scroll container, materializing only the rows inside the
- * viewport (plus overscan). The flattened row list is cached and only recomputed
- * on expand/collapse — scrolling just re-windows the cached list.
+ * viewport (plus overscan).
  */
-export function createTreeView(root: TreeNode): TreeViewHandle {
-  let expanded = defaultExpanded(root)
-  let rows: Row[] = []
-  let lastStart = -1
-  let lastEnd = -1
+export function createTreeView(value: unknown): TreeViewHandle {
+  const tree = createTree(value)
+  // Expand-all for modest trees, root-only for large ones.
+  if (!expandAll(tree, OPEN_AT_FIRST)) toggleRow(tree, rowAt(tree, 0))
+  let total = 0
+  const drawn = new Map<number, HTMLElement>()
   let focusedIndex = -1
-  let lastFocused = -1
 
   const scroller = el('div', 'tree-scroller')
   scroller.tabIndex = 0
@@ -183,154 +269,161 @@ export function createTreeView(root: TreeNode): TreeViewHandle {
   scroller.addEventListener('scroll', renderWindow, { passive: true })
 
   function rebuild(): void {
-    rows = flattenVisible(root, expanded)
-    spacer.style.height = `${rows.length * ROW_HEIGHT}px`
-    lastStart = -1
-    lastEnd = -1
+    total = rowCount(tree)
+    spacer.style.height = `${Math.min(total * ROW_HEIGHT, MAX_HEIGHT)}px`
+    drawn.clear()
+    viewport.replaceChildren()
     renderWindow()
+  }
+
+  /** Pixels of the full list per pixel of scrolling: 1 unless the list is higher than an element can be. */
+  function scale(height: number): number {
+    return total * ROW_HEIGHT <= MAX_HEIGHT ? 1 : (total * ROW_HEIGHT - height) / (MAX_HEIGHT - height)
   }
 
   function renderWindow(): void {
     const height = scroller.clientHeight || 600
-    const { start, end } = visibleRange(scroller.scrollTop, height, ROW_HEIGHT, rows.length, OVERSCAN)
-    if (start === lastStart && end === lastEnd && focusedIndex === lastFocused) return
-    lastStart = start
-    lastEnd = end
-    lastFocused = focusedIndex
-    viewport.style.transform = `translateY(${start * ROW_HEIGHT}px)`
-    const slice = rows.slice(start, end)
-    viewport.replaceChildren(...slice.map((row, i) => renderRow(row, start + i)))
+    const top = scroller.scrollTop * scale(height)
+    const { start, end } = visibleRange(top, height, ROW_HEIGHT, total, OVERSCAN)
+    viewport.style.transform = `translateY(${start * ROW_HEIGHT - top + scroller.scrollTop}px)`
+    for (const [index, row] of drawn) {
+      if (index >= start && index < end) continue
+      row.remove()
+      drawn.delete(index)
+    }
+    let next: HTMLElement | null = null
+    for (let index = end - 1; index >= start; index--) {
+      let row = drawn.get(index)
+      if (!row) {
+        row = renderRow(rowAt(tree, index), index)
+        viewport.insertBefore(row, next)
+        drawn.set(index, row)
+      }
+      row.classList.toggle('is-focused', index === focusedIndex)
+      next = row
+    }
   }
 
   function scrollToFocused(): void {
+    const height = scroller.clientHeight || 600
+    const factor = scale(height)
     const top = focusedIndex * ROW_HEIGHT
-    const viewportH = scroller.clientHeight || 600
-    if (top < scroller.scrollTop) {
-      scroller.scrollTop = top
-    } else if (top + ROW_HEIGHT > scroller.scrollTop + viewportH) {
-      scroller.scrollTop = top + ROW_HEIGHT - viewportH
+    if (top < scroller.scrollTop * factor) {
+      scroller.scrollTop = top / factor
+    } else if (top + ROW_HEIGHT > scroller.scrollTop * factor + height) {
+      scroller.scrollTop = (top + ROW_HEIGHT - height) / factor
     }
     renderWindow() // update focus indicator even when no scroll occurs
   }
 
-  function toggle(path: readonly PathSegment[]): void {
-    const key = pathKey(path)
-    if (expanded.has(key)) expanded.delete(key)
-    else expanded.add(key)
+  function toggle(row: Row): void {
+    toggleRow(tree, row)
     rebuild()
   }
 
   function renderRow(row: Row, rowIndex: number): HTMLElement {
     const div = el('div', 'tree-row')
-    if (rowIndex === focusedIndex) div.classList.add('is-focused')
     div.style.paddingLeft = `${8 + row.depth * INDENT}px`
 
     const twisty = el('span', 'tree-twisty')
-    if (row.hasChildren) {
+    if (row.count > 0) {
       twisty.textContent = row.expanded ? '▾' : '▸'
       div.classList.add('is-container')
     }
     div.addEventListener('click', (event) => {
       focusedIndex = rowIndex
       scroller.focus({ preventScroll: true })
-      if (row.hasChildren && !(event.target as HTMLElement).closest('.tree-copy')) {
-        toggle(row.node.path) // calls rebuild() → renderWindow()
+      if (row.count > 0 && !(event.target as HTMLElement).closest('.tree-copy')) {
+        toggle(row) // calls rebuild() → renderWindow()
       } else {
         renderWindow()
       }
     })
     div.append(twisty)
 
-    if (row.node.key !== null) {
-      const isIndex = typeof row.node.key === 'number'
+    if (row.key !== null) {
+      const isIndex = typeof row.key === 'number'
       const keyEl = el('span', isIndex ? 'tree-index' : 'tok-key')
-      keyEl.textContent = String(row.node.key)
+      keyEl.textContent = String(row.key)
       div.append(keyEl, text('tree-sep', ': '))
     }
 
-    if (isContainer(row.node.kind)) appendSummary(div, row)
-    else div.append(renderValue(row.node))
+    if (isContainer(row.kind)) appendSummary(div, row)
+    else div.append(renderValue(row))
 
-    const copy = el('button', 'tree-copy') as HTMLButtonElement
+    const copy = el('button', 'tree-copy')
     copy.textContent = '⧉'
     copy.title = 'Copy path'
     copy.addEventListener('click', () => {
-      void navigator.clipboard.writeText(formatPath(row.node.path))
+      void navigator.clipboard.writeText(formatPath(pathOf(row)))
     })
     div.append(copy)
     return div
   }
 
-  function expandAll(): void {
-    expanded = allContainerPaths(root)
-    focusedIndex = -1
-    rebuild()
-  }
-  function collapseAll(): void {
-    expanded = new Set()
-    focusedIndex = -1
-    rebuild()
-  }
-
   scroller.addEventListener('keydown', (e) => {
-    if (rows.length === 0) return
     // Activate first row on first key press if nothing is focused.
-    if (focusedIndex < 0 || focusedIndex >= rows.length) {
+    if (focusedIndex < 0 || focusedIndex >= total) {
       focusedIndex = 0
       scrollToFocused()
       return
     }
-    const row = rows[focusedIndex]
+    const row = rowAt(tree, focusedIndex)
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault()
-        if (focusedIndex < rows.length - 1) { focusedIndex++; scrollToFocused() }
+        if (focusedIndex < total - 1) { focusedIndex++; scrollToFocused() }
         break
       case 'ArrowUp':
         e.preventDefault()
         if (focusedIndex > 0) { focusedIndex--; scrollToFocused() }
         break
       case 'ArrowRight':
-        if (row?.hasChildren && !row.expanded) toggle(row.node.path)
+        if (row.count > 0 && !row.expanded) toggle(row)
         break
       case 'ArrowLeft':
-        if (row?.hasChildren && row.expanded) toggle(row.node.path)
+        if (row.expanded) toggle(row)
         break
       case 'Enter':
-        if (row) void navigator.clipboard.writeText(formatPath(row.node.path))
+        void navigator.clipboard.writeText(formatPath(pathOf(row)))
         break
     }
   })
 
   rebuild()
-  return { element: scroller, expandAll, collapseAll }
-}
-
-// Expand-all for modest trees, root-only for large ones (keeps the first paint
-// snappy; virtualization still bounds render cost either way).
-function defaultExpanded(root: TreeNode): Set<string> {
-  const all = allContainerPaths(root)
-  if (all.size <= 500) return all
-  return new Set([pathKey(root.path)])
+  return {
+    element: scroller,
+    expandAll() {
+      expandAll(tree)
+      focusedIndex = -1
+      rebuild()
+    },
+    collapseAll() {
+      collapseAll(tree)
+      focusedIndex = -1
+      rebuild()
+    },
+    shown: renderWindow,
+  }
 }
 
 function appendSummary(div: HTMLElement, row: Row): void {
-  const open = row.node.kind === 'array' ? '[' : '{'
-  const close = row.node.kind === 'array' ? ']' : '}'
-  if (row.expanded || row.node.count === 0) {
-    div.append(text('tree-bracket', row.node.count === 0 ? `${open}${close}` : open))
+  const open = row.kind === 'array' ? '[' : '{'
+  const close = row.kind === 'array' ? ']' : '}'
+  if (row.expanded || row.count === 0) {
+    div.append(text('tree-bracket', row.count === 0 ? `${open}${close}` : open))
     return
   }
   div.append(text('tree-bracket', `${open}…${close}`))
-  const label = row.node.kind === 'array'
-    ? `${row.node.count} ${row.node.count === 1 ? 'item' : 'items'}`
-    : `${row.node.count} ${row.node.count === 1 ? 'key' : 'keys'}`
+  const label = row.kind === 'array'
+    ? `${row.count} ${row.count === 1 ? 'item' : 'items'}`
+    : `${row.count} ${row.count === 1 ? 'key' : 'keys'}`
   div.append(text('tree-count', label))
 }
 
-function renderValue(node: TreeNode): HTMLElement {
+function renderValue(node: Row): HTMLElement {
   if (node.kind === 'string' && typeof node.value === 'string' && URL_RE.test(node.value)) {
-    const link = el('a', 'tok-string') as HTMLAnchorElement
+    const link = el('a', 'tok-string')
     link.href = node.value
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
@@ -347,12 +440,6 @@ function renderValue(node: TreeNode): HTMLElement {
     default:
       return text('tok-null', 'null')
   }
-}
-
-function el(tag: string, className: string): HTMLElement {
-  const node = document.createElement(tag)
-  node.className = className
-  return node
 }
 
 function text(className: string, content: string): HTMLElement {

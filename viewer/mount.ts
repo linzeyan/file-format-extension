@@ -1,9 +1,10 @@
-import { createTreeView, normalize, type TreeViewHandle } from './tree'
-import { fallbackHtml, highlightToHtml } from './highlight'
+import { createTreeView, type TreeViewHandle } from './tree'
+import { el } from './dom'
+import { loadTokenizer } from './highlight'
+import { createRawView, type RawView } from './raw'
 import { providers } from './providers'
-import type { Provider } from './providers'
 import { resolveTheme, watchSystemTheme, type ResolvedTheme } from './theme'
-import { disabledOriginsItem, formatsItem, perfItem, themeItem } from '../utils/settings'
+import { disabledOriginsItem, formatsItem, themeItem } from '../utils/settings'
 import type { ThemePref } from '../utils/settings'
 import { descriptorById } from '../formats'
 import type { FormatId } from '../formats'
@@ -19,11 +20,7 @@ export async function mountViewer(): Promise<void> {
   const formatId = document.documentElement.dataset.prettyRawFormat as FormatId | undefined
   const raw = await readRawText()
 
-  const [themePref, formats, perf] = await Promise.all([
-    themeItem.getValue(),
-    formatsItem.getValue(),
-    perfItem.getValue(),
-  ])
+  const [themePref, formats] = await Promise.all([themeItem.getValue(), formatsItem.getValue()])
 
   const provider = formatId ? providers[formatId] : undefined
   const isTreeFormat = formatId ? descriptorById[formatId]?.view === 'tree' : false
@@ -46,7 +43,7 @@ export async function mountViewer(): Promise<void> {
   let view: View = treeAvailable && defaultView === 'tree' ? 'tree' : 'raw'
 
   // --- shadow host -----------------------------------------------------------
-  const host = document.createElement('div')
+  const host = el('div')
   host.id = HOST_ID
   const shadow = host.attachShadow({ mode: 'closed' })
   const sheet = new CSSStyleSheet()
@@ -61,55 +58,28 @@ export async function mountViewer(): Promise<void> {
   applyTheme(resolvedTheme)
 
   // --- content area ----------------------------------------------------------
-  const content = elem('div', 'content')
+  const content = el('div', 'content')
   let tree: TreeViewHandle | null = null
-
-  const ensureTree = (): void => {
-    if (!tree && treeAvailable) {
-      tree = createTreeView(normalize(parsed))
-      tree.element.classList.add('tree')
-    }
-  }
-
-  const renderRaw = (): void => {
-    const rawBox = elem('div', 'raw')
-    content.replaceChildren(rawBox)
-    if (raw.length <= perf.highlightMaxBytes && provider) {
-      // Small file: immediate full Shiki highlight.
-      void highlightToHtml(raw, provider.lang, provider.grammar)
-        .then((html) => {
-          rawBox.innerHTML = html
-          rawBox.classList.add('raw-shiki')
-        })
-        .catch(() => {
-          rawBox.innerHTML = fallbackHtml(raw)
-        })
-    } else if (raw.length <= perf.hardMaxBytes && provider) {
-      // Large file (1-10MB): show plain text immediately, then swap in Shiki
-      // highlight progressively in idle-scheduled ~200-line chunks so the main
-      // thread is never blocked for a long stretch.
-      rawBox.append(plainCode(raw))
-      scheduleChunkedHighlight(rawBox, raw, provider)
-    } else {
-      // Oversized (>10MB) or no grammar: plain monospace with a line-number gutter.
-      rawBox.append(plainCode(raw))
-    }
-  }
+  let rawView: RawView | null = null
+  const scrolled: Record<View, number> = { tree: 0, raw: 0 }
 
   const showView = (next: View): void => {
+    const current = content.firstElementChild
+    if (current) scrolled[view] = current.scrollTop
     view = next
-    if (next === 'tree') {
-      ensureTree()
-      if (tree) content.replaceChildren(tree.element)
-    } else {
-      renderRaw()
-    }
+    const shown =
+      next === 'tree'
+        ? (tree ??= createTreeView(parsed))
+        : (rawView ??= createRawView(raw, provider && (() => loadTokenizer(provider.lang, provider.grammar))))
+    content.replaceChildren(shown.element)
+    shown.element.scrollTop = scrolled[next]
+    shown.shown()
     updateToolbarState()
   }
 
   // --- toolbar ---------------------------------------------------------------
-  const toolbar = elem('div', 'toolbar')
-  const title = elem('span', 'title')
+  const toolbar = el('div', 'toolbar')
+  const title = el('span', 'title')
   title.textContent = formatId
     ? parseError
       ? `Pretty Raw · ${formatId} · ⚠ parse error`
@@ -155,7 +125,7 @@ export async function mountViewer(): Promise<void> {
     updateToolbarState()
   }
 
-  const spacer = elem('span', 'spacer')
+  const spacer = el('span', 'spacer')
   toolbar.append(title, spacer, expandAllBtn, collapseAllBtn, viewToggle, copyBtn, themeBtn, disableBtn)
 
   // --- assemble + live updates ----------------------------------------------
@@ -174,6 +144,12 @@ export async function mountViewer(): Promise<void> {
   })
 }
 
+/** Gives the page back as the browser itself shows it. */
+export function unmountViewer(): void {
+  document.getElementById(HOST_ID)?.remove()
+  delete document.documentElement.dataset.prettyRaw
+}
+
 // Raw text is the single source of truth for the Raw view and Copy.
 async function readRawText(): Promise<string> {
   // For file:// URLs, fetch the raw bytes directly — another extension may have
@@ -188,95 +164,14 @@ async function readRawText(): Promise<string> {
   }
   const pre = document.body?.querySelector(':scope > pre')
   if (pre?.textContent != null) return pre.textContent
-  // Chrome XML viewer hides source in a hidden element
+  // Chrome's XML viewer keeps the nodes of the file in a hidden element
   const xmlSource = document.getElementById('webkit-xml-viewer-source-xml')
-  if (xmlSource?.textContent) return xmlSource.textContent
-  // Firefox loads XML as a live XML document (no body > pre); serialize it back
-  if (document.contentType.includes('xml')) {
-    try {
-      return new XMLSerializer().serializeToString(document)
-    } catch {
-      // fall through
-    }
-  }
+  if (xmlSource) return Array.from(xmlSource.childNodes, (node) => new XMLSerializer().serializeToString(node)).join('\n')
   return document.body?.textContent ?? ''
 }
 
-// Lines per idle-callback batch when progressively applying Shiki to large files.
-const CHUNK_LINES = 200
-
-// Highlight `raw` with Shiki in the background and progressively replace the
-// `plainCode` content already inside `container`. Each idle callback inserts
-// CHUNK_LINES lines so the main thread yields between batches.
-function scheduleChunkedHighlight(container: HTMLElement, raw: string, prov: Provider): void {
-  const idleOrTimeout = (fn: () => void): void => {
-    if (typeof requestIdleCallback !== 'undefined') {
-      requestIdleCallback(fn, { timeout: 500 })
-    } else {
-      window.setTimeout(fn, 0)
-    }
-  }
-
-  // Yield first so the browser paints plainCode before Shiki blocks the thread.
-  idleOrTimeout(() => {
-    void highlightToHtml(raw, prov.lang, prov.grammar)
-      .then((html) => {
-        const tmp = document.createElement('div')
-        tmp.innerHTML = html
-        const srcPre = tmp.querySelector('pre')
-        const srcCode = srcPre?.querySelector('code')
-        const lines = srcCode ? Array.from(srcCode.children) : []
-        if (lines.length === 0) return // keep plainCode if Shiki produced nothing
-
-        // Rebuild the shiki structure with an initially empty <code>.
-        const pre = document.createElement('pre')
-        pre.className = srcPre?.className ?? 'shiki'
-        const codeEl = document.createElement('code')
-        pre.append(codeEl)
-        container.replaceChildren(pre)
-        container.classList.add('raw-shiki')
-
-        // Insert the first batch immediately (covers the visible viewport).
-        let offset = 0
-        const insertBatch = (): void => {
-          const end = Math.min(offset + CHUNK_LINES, lines.length)
-          for (let i = offset; i < end; i++) {
-            codeEl.append(lines[i]!)
-          }
-          offset = end
-        }
-
-        insertBatch()
-
-        // Schedule remaining batches lazily so scroll stays responsive.
-        const step = (): void => {
-          if (offset >= lines.length) return
-          insertBatch()
-          if (offset < lines.length) idleOrTimeout(step)
-        }
-        idleOrTimeout(step)
-      })
-      .catch(() => {
-        // plainCode is already visible — leave it on any highlight failure.
-      })
-  })
-}
-
-function plainCode(raw: string): HTMLElement {
-  const wrap = elem('div', 'plain')
-  const lineCount = raw.length === 0 ? 1 : raw.split('\n').length
-  const gutter = elem('pre', 'gutter')
-  gutter.setAttribute('aria-hidden', 'true')
-  gutter.textContent = Array.from({ length: lineCount }, (_, i) => String(i + 1)).join('\n')
-  const code = elem('pre', 'code')
-  code.textContent = raw
-  wrap.append(gutter, code)
-  return wrap
-}
-
 function button(label: string, onClick: () => void): HTMLButtonElement {
-  const btn = document.createElement('button')
-  btn.className = 'btn'
+  const btn = el('button', 'btn')
   btn.textContent = label
   btn.addEventListener('click', onClick)
   return btn
@@ -290,8 +185,3 @@ function flash(btn: HTMLButtonElement, label: string): void {
   }, 1200)
 }
 
-function elem(tag: string, className: string): HTMLElement {
-  const node = document.createElement(tag)
-  node.className = className
-  return node
-}

@@ -1,6 +1,7 @@
+import { TOKEN_CSS } from './highlight'
+
 // Single stylesheet for the shadow-root viewer. Light by default; `.dark` on the
-// host flips every token. Shiki's dual-theme output (--shiki-light/--shiki-dark)
-// is mapped here so switching theme never re-highlights.
+// host flips every token.
 export const VIEWER_CSS = `
 :host {
   all: initial;
@@ -99,35 +100,24 @@ a.tok-string { text-decoration: underline; }
 }
 .tree-row:hover .tree-copy { opacity: 1; }
 
-/* --- raw (Shiki) --- */
-.raw { flex: 1; min-height: 0; overflow: auto; }
-.raw .shiki { margin: 0; padding: 8px 0; background: var(--shiki-light-bg, transparent) !important; }
-:host(.dark) .raw .shiki { background: var(--shiki-dark-bg, transparent) !important; }
-.raw .shiki, .raw .shiki span { color: var(--shiki-light); }
-:host(.dark) .raw .shiki, :host(.dark) .raw .shiki span { color: var(--shiki-dark); }
-.raw-shiki code { counter-reset: line; display: inline-block; min-width: 100%; }
-.raw-shiki .line { counter-increment: line; }
-.raw-shiki .line::before {
-  content: counter(line);
-  display: inline-block;
-  width: 3em;
+/* --- raw --- */
+.raw { flex: 1; min-height: 0; overflow: auto; font-family: monospace; }
+.raw .lines { position: relative; padding: 8px 0; width: max-content; min-width: 100%; }
+.raw.has-colors .lines { background: #fff; color: #24292e; }
+:host(.dark) .raw.has-colors .lines { background: #24292e; color: #e1e4e8; }
+.raw .block { display: flex; white-space: pre; content-visibility: auto; }
+.raw .block::before {
+  content: attr(data-numbers);
+  flex: none;
+  min-width: max(3em, var(--digits));
   margin-right: 1em;
   padding-right: 8px;
   text-align: right;
   color: var(--muted);
   border-right: 1px solid var(--border);
 }
-
-/* --- plain (large file fallback) --- */
-.plain { flex: 1; min-height: 0; overflow: auto; display: flex; }
-.plain .gutter {
-  margin: 0;
-  padding: 8px 8px 8px 12px;
-  text-align: right;
-  color: var(--muted);
-  user-select: none;
-  border-right: 1px solid var(--border);
-  white-space: pre;
-}
-.plain .code { margin: 0; padding: 8px 12px; white-space: pre; flex: 1; }
+.raw .block code { flex: none; font: inherit; }
+.raw .block.is-wrapped { content-visibility: visible; width: 0; min-width: 100%; }
+.raw .block.is-wrapped code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+${TOKEN_CSS}
 `

@@ -1,10 +1,17 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
-  allContainerPaths,
-  flattenVisible,
-  normalize,
-  pathKey,
+  collapseAll,
+  createTree,
+  createTreeView,
+  expandAll,
+  formatPath,
+  pathOf,
+  rowAt,
+  rowCount,
+  toggleRow,
   visibleRange,
+  type Row,
+  type Tree,
 } from '../viewer/tree'
 
 const SAMPLE = {
@@ -15,66 +22,182 @@ const SAMPLE = {
   empty: {},
 }
 
-describe('normalize', () => {
-  it('captures kind and count for containers and primitives', () => {
-    const root = normalize(SAMPLE)
-    expect(root.kind).toBe('object')
-    expect(root.count).toBe(5)
+const rowsOf = (tree: Tree): Row[] => Array.from({ length: rowCount(tree) }, (_, i) => rowAt(tree, i))
+const paths = (tree: Tree): string[] => rowsOf(tree).map((row) => formatPath(pathOf(row)))
+const toggle = (tree: Tree, path: string): void => {
+  toggleRow(tree, rowAt(tree, paths(tree).indexOf(path)))
+}
 
-    const byKey = Object.fromEntries((root.children ?? []).map((c) => [c.key, c]))
-    expect(byKey.name.kind).toBe('string')
-    expect(byKey.name.value).toBe('demo')
-    expect(byKey.version.kind).toBe('number')
-    expect(byKey.nested.kind).toBe('object')
-    expect(byKey.nested.count).toBe(2)
-    expect(byKey.list.kind).toBe('array')
-    expect(byKey.list.count).toBe(2)
-    expect(byKey.empty.kind).toBe('object')
-    expect(byKey.empty.count).toBe(0)
+describe('rows', () => {
+  it('shows only the root of a new tree, with its child count', () => {
+    const rows = rowsOf(createTree(SAMPLE))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ key: null, kind: 'object', count: 5, depth: 0, expanded: false })
   })
 
-  it('records paths and handles array indices and null', () => {
-    const root = normalize({ a: [null, { b: 1 }] })
-    const a = root.children?.[0]
-    expect(a?.path).toEqual(['a'])
-    const first = a?.children?.[0]
-    expect(first?.kind).toBe('null')
-    expect(first?.path).toEqual(['a', 0])
-    const second = a?.children?.[1]
-    expect(second?.path).toEqual(['a', 1])
-    expect(second?.children?.[0]?.path).toEqual(['a', 1, 'b'])
+  it('knows the kind and value of every row', () => {
+    const tree = createTree({ a: [null, { b: 1 }], text: 'x', yes: true, none: [] })
+    expandAll(tree)
+    expect(rowsOf(tree).map((r) => [r.depth, r.key, r.kind, r.count])).toEqual([
+      [0, null, 'object', 4],
+      [1, 'a', 'array', 2],
+      [2, 0, 'null', 0],
+      [2, 1, 'object', 1],
+      [3, 'b', 'number', 0],
+      [1, 'text', 'string', 0],
+      [1, 'yes', 'boolean', 0],
+      [1, 'none', 'array', 0],
+    ])
+  })
+
+  it('shows a document that is a single value as one row', () => {
+    const tree = createTree('only')
+    expandAll(tree)
+    expect(rowsOf(tree)).toMatchObject([{ kind: 'string', value: 'only', key: null }])
   })
 })
 
-describe('flattenVisible / expand / collapse', () => {
-  const root = normalize(SAMPLE)
-
-  it('collapse-all shows only the root row', () => {
-    const rows = flattenVisible(root, new Set())
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.depth).toBe(0)
-    expect(rows[0]?.hasChildren).toBe(true)
-    expect(rows[0]?.expanded).toBe(false)
+describe('opening and closing', () => {
+  it('opens one container at a time', () => {
+    const tree = createTree(SAMPLE)
+    toggle(tree, '$')
+    expect(paths(tree)).toEqual(['$', 'name', 'version', 'nested', 'list', 'empty'])
+    toggle(tree, 'list')
+    toggle(tree, 'nested')
+    expect(paths(tree)).toEqual(['$', 'name', 'version', 'nested', 'nested.a', 'nested.b', 'list', 'list[0]', 'list[1]', 'empty'])
   })
 
-  it('expanding the root shows its direct children', () => {
-    const rows = flattenVisible(root, new Set([pathKey([])]))
-    // root + 5 top-level keys
-    expect(rows).toHaveLength(6)
+  it('remembers what was open inside a container that is closed and opened again', () => {
+    const tree = createTree(SAMPLE)
+    toggle(tree, '$')
+    toggle(tree, 'nested')
+    toggle(tree, 'nested.b')
+    const before = paths(tree)
+    toggle(tree, 'nested')
+    expect(paths(tree)).toEqual(['$', 'name', 'version', 'nested', 'list', 'empty'])
+    toggle(tree, 'nested')
+    expect(paths(tree)).toEqual(before)
   })
 
-  it('expand-all shows every node', () => {
-    const expanded = allContainerPaths(root)
-    const rows = flattenVisible(root, expanded)
-    // 1 root + 5 top keys + nested(a,b) 2 + b items 3 + list items 2 = 13
-    expect(rows).toHaveLength(13)
+  it('opens and closes everything', () => {
+    const tree = createTree(SAMPLE)
+    expandAll(tree)
+    expect(rowCount(tree)).toBe(13)
+    collapseAll(tree)
+    expect(rowCount(tree)).toBe(1)
+    toggle(tree, '$')
+    expect(rowCount(tree)).toBe(6)
   })
 
-  it('expanding a child reveals only that subtree', () => {
-    const expanded = new Set([pathKey([]), pathKey(['nested'])])
-    const rows = flattenVisible(root, expanded)
-    // root + 5 top + nested's 2 children = 8 (b not expanded, list not expanded)
-    expect(rows).toHaveLength(8)
+  it('leaves a tree with too many containers as it is', () => {
+    const tree = createTree([[1], [2], [3]])
+    expect(expandAll(tree, 3)).toBe(false)
+    expect(rowCount(tree)).toBe(1)
+    expect(expandAll(tree, 4)).toBe(true)
+    expect(rowCount(tree)).toBe(7)
+  })
+
+  it('finds the same rows as walking the whole document, whatever is open', () => {
+    let seed = 1
+    const random = (n: number): number => {
+      seed = (seed * 48271) % 2147483647
+      return seed % n
+    }
+    const make = (depth: number): unknown => {
+      const size = random(5)
+      if (depth === 0 || size === 0) return random(2) ? random(100) : {}
+      const items = Array.from({ length: size }, () => make(depth - 1))
+      return random(2) ? items : Object.fromEntries(items.map((item, i) => [`k${i}`, item]))
+    }
+    for (let round = 0; round < 60; round++) {
+      const value = [make(4), make(4), make(4)]
+      const tree = createTree(value)
+      const open = new Set<string>()
+      const walk = (item: unknown, path: (string | number)[], out: string[]): string[] => {
+        const key = formatPath(path)
+        out.push(key)
+        if (!open.has(key)) return out
+        for (const [k, v] of Object.entries(item as object)) walk(v, [...path, Array.isArray(item) ? Number(k) : k], out)
+        return out
+      }
+      if (round % 3 === 0) {
+        expandAll(tree)
+        for (const row of rowsOf(tree)) if (row.count > 0) open.add(formatPath(pathOf(row)))
+      }
+      for (let i = 0; i < 25; i++) {
+        const row = rowAt(tree, random(rowCount(tree)))
+        if (row.count > 0) {
+          const key = formatPath(pathOf(row))
+          expect(row.expanded).toBe(open.has(key))
+          if (!open.delete(key)) open.add(key)
+          toggleRow(tree, row)
+        }
+        expect(paths(tree)).toEqual(walk(value, [], []))
+      }
+    }
+  })
+
+  // A recursive walk overflows the stack here: the page stayed blank under the toolbar.
+  it('opens a document nested 100,000 levels deep', () => {
+    const tree = createTree(JSON.parse(`${'['.repeat(100_000)}1${']'.repeat(100_000)}`))
+    expandAll(tree)
+    expect(rowCount(tree)).toBe(100_001)
+    expect(rowAt(tree, 100_000)).toMatchObject({ value: 1, depth: 100_000 })
+    expect(pathOf(rowAt(tree, 100_000))).toHaveLength(100_000)
+  })
+})
+
+describe('the view', () => {
+  const rows = (view: { element: HTMLElement }): HTMLElement[] => [...view.element.querySelectorAll<HTMLElement>('.tree-row')]
+  const texts = (view: { element: HTMLElement }): string[] => rows(view).map((row) => row.textContent!.replace(/[▾▸⧉]/g, ''))
+  const scrollTo = (view: { element: HTMLElement }, top: number): void => {
+    view.element.scrollTop = top
+    view.element.dispatchEvent(new Event('scroll'))
+  }
+  const press = (view: { element: HTMLElement }, key: string): void => {
+    view.element.dispatchEvent(new KeyboardEvent('keydown', { key }))
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren()
+  })
+
+  it('opens small documents completely and large ones at the first level', () => {
+    expect(texts(createTreeView(SAMPLE))).toHaveLength(13)
+    const large = Array.from({ length: 501 }, (_, i) => [i])
+    expect(texts(createTreeView(large))[1]).toBe('0: […]1 item')
+  })
+
+  it('keeps the rows that stay in the window, in order', () => {
+    const view = createTreeView(Array.from({ length: 1000 }, (_, i) => i))
+    scrollTo(view, 220)
+    const before = rows(view)
+    scrollTo(view, 264)
+    const after = rows(view)
+    expect(after[0]).toBe(before[2])
+    scrollTo(view, 220)
+    expect(texts(view)).toEqual(before.map((row) => row.textContent!.replace(/[▾▸⧉]/g, '')))
+  })
+
+  it('moves the focus with the keyboard and opens the focused row', () => {
+    const view = createTreeView(Array.from({ length: 501 }, (_, i) => [i]))
+    const focused = (): (string | null)[] => rows(view).filter((row) => row.classList.contains('is-focused')).map((row) => row.textContent)
+    press(view, 'ArrowDown')
+    press(view, 'ArrowDown')
+    press(view, 'ArrowDown')
+    expect(focused()).toEqual(['▸1: […]1 item⧉'])
+    press(view, 'ArrowRight')
+    expect(focused()).toEqual(['▾1: [⧉'])
+    expect(texts(view)[3]).toBe('0: 1')
+  })
+
+  // Browsers cut an element off at 33.5 million px (Chrome) or 17.9 million (Firefox): 813,000 rows.
+  it('reaches the last row of a list that is higher than an element can be', () => {
+    const view = createTreeView(Array.from({ length: 5_000_000 }, (_, i) => i))
+    const height = Number.parseFloat(view.element.querySelector<HTMLElement>('.tree-spacer')!.style.height)
+    expect(height).toBeLessThan(17_800_000)
+    scrollTo(view, height - 600)
+    expect(texts(view).at(-1)).toBe('4999999: 4999999')
   })
 })
 

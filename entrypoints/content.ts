@@ -24,6 +24,10 @@ export default defineContentScript({
     root.dataset.prettyRaw = 'active' // triggers the flicker-suppression CSS
     root.dataset.prettyRawFormat = found.result.formatId // handed to the viewer
 
-    await import(/* @vite-ignore */ browser.runtime.getURL('/viewer.js'))
+    try {
+      await import(/* @vite-ignore */ browser.runtime.getURL('/viewer.js'))
+    } catch {
+      delete root.dataset.prettyRaw
+    }
   },
 })

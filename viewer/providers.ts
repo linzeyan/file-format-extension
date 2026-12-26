@@ -7,7 +7,7 @@ import xmlGrammar from '@shikijs/langs/xml'
 import iniGrammar from '@shikijs/langs/ini'
 import dockerfileGrammar from '@shikijs/langs/dockerfile'
 import shellscriptGrammar from '@shikijs/langs/shellscript'
-import { parseAllDocuments } from 'yaml'
+import { isScalar, parseAllDocuments, visit, type Document } from 'yaml'
 import { parse as parseToml } from 'smol-toml'
 import { parse as parseIni } from 'ini'
 
@@ -23,18 +23,25 @@ export interface Provider {
   readonly parse?: (text: string) => unknown
 }
 
-function parseYaml(text: string): unknown {
-  const docs = parseAllDocuments(text, { logLevel: 'silent' })
-  if (docs.length === 0) return null
-  if (docs.length === 1) {
-    const doc = docs[0]!
-    if (doc.errors.length > 0) throw doc.errors[0]
-    return doc.toJS() as unknown
-  }
-  return docs.map((d) => {
-    if (d.errors.length > 0) throw d.errors[0]
-    return d.toJS() as unknown
+function yamlToJs(doc: Document): unknown {
+  if (doc.errors.length > 0) throw doc.errors[0]
+  visit(doc, {
+    Map(_, map) {
+      const seen = new Set<unknown>()
+      for (const { key } of map.items) {
+        if (!isScalar(key)) continue
+        if (seen.has(key.value)) throw new Error('Map keys must be unique')
+        seen.add(key.value)
+      }
+    },
   })
+  return doc.toJS()
+}
+
+function parseYaml(text: string): unknown {
+  const docs = parseAllDocuments(text, { logLevel: 'silent', uniqueKeys: false }) as Document[]
+  if (docs.length === 0) return null
+  return docs.length === 1 ? yamlToJs(docs[0]!) : docs.map(yamlToJs)
 }
 
 // Converts an XML Element to a plain JS value for normalize().
