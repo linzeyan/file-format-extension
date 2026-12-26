@@ -17,6 +17,10 @@ afterEach(() => {
 })
 
 describe('colours', () => {
+  // A line that takes over 50 ms keeps only part of its colours; on a busy machine that is any line.
+  beforeEach(() => void vi.spyOn(Date, 'now').mockReturnValue(0))
+  afterEach(() => void vi.restoreAllMocks())
+
   it('needs both themes to have the same rules', () => {
     const scopes = (theme: typeof githubLight) => theme.tokenColors?.map((rule) => rule.scope)
     expect(scopes(githubDark)).toEqual(scopes(githubLight))

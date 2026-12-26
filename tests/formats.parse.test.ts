@@ -31,9 +31,9 @@ describe('yaml provider', () => {
   // The library compares each key with every other one: this file took it 6 s, and 10 MB would take minutes.
   it('reads a map with 40,000 keys at once', () => {
     const text = Array.from({ length: 40_000 }, (_, i) => `key_${i}: value ${i}`).join('\n')
-    const from = performance.now()
+    const before = process.cpuUsage()
     expect(Object.keys(parse(text) as object)).toHaveLength(40_000)
-    expect(performance.now() - from).toBeLessThan(2000)
+    expect(process.cpuUsage(before).user / 1000).toBeLessThan(2000)
   })
 })
 
